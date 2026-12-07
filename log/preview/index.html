@@ -300,7 +300,7 @@ const rangeTxt = (lo, hi) => lo === hi ? `${lo}` : `${lo}–${hi}`;
 /* ===== Exercise library: categories with options the client can swap between ===== */
 function optFor(ex, pick){
   const blank = { id: pick || '', name: ex.name, equipment: ex.bodyweight ? 'bw' : 'other', factor: null, compound: false, boxLabel: '', boxType: 'text', note: '', video: '' };
-  if(!ex.cat) return Object.assign(blank, { boxLabel: ex.setting || '' });
+  if(!ex.cat) return Object.assign(blank, { boxLabel: ex.setting || '', singleLeg: !!ex.singleLeg }); /* plan-only exercises can be left/right too */
   if(String(pick).startsWith('other:')) return Object.assign(blank, { name: String(pick).slice(6), equipment: (pick === ex.lib && ex.bodyweight) ? 'bw' : 'other' });
   return (db.lib && db.lib.ex[pick]) || blank;
 }
