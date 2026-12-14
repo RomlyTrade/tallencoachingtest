@@ -116,6 +116,17 @@ button,input,textarea{font:inherit;color:inherit}
 .field input{width:100%;border:1.5px solid var(--rule);background:var(--chalk);padding:8px 34px 8px 10px;min-height:44px;font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
 .field input::placeholder{color:var(--muted);font-weight:400;opacity:.8}
 .field .u{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:12px;color:var(--muted);pointer-events:none}
+.tickwrap{position:relative;display:block;width:44px;height:44px}
+.setrow.haspr{margin-top:14px}
+.prtag{position:absolute;bottom:calc(100% + 3px);right:0;font-size:10px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#8A5A00;white-space:nowrap;line-height:1}
+.trophy{position:absolute;top:-7px;right:-7px;width:18px;height:18px;z-index:2;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+.jumpbg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:50;padding:20px}
+.jumpbox{background:var(--card);color:var(--ink);max-width:340px;width:100%;padding:20px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.jumpbox h3{margin:0 0 8px;font-size:20px}
+.jumpbox p{margin:0 0 16px;line-height:1.4}
+.jumpbox .btns{display:flex;gap:8px}
+.jumpbox button{flex:1;padding:12px 8px;font:inherit;font-weight:700;border:1.5px solid var(--rule);background:var(--chalk);color:var(--ink);cursor:pointer}
+.jumpbox button.go{background:var(--plate);border-color:var(--plate);color:var(--plate-ink)}
 .tick{appearance:none;width:44px;height:44px;border:1.5px solid var(--rule);background:var(--chalk);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;margin:0;line-height:0}
 .tick svg{display:block;flex:none}
 .field input.est::placeholder{opacity:.38}
@@ -478,7 +489,31 @@ function diffWhy(opt, e){
   if(!lower && opt.compound && !e.from.compound) parts.push('it brings in more muscles');
   return `${lower ? 'Lighter' : 'Heavier'}: people usually lift about ${pct}% ${lower ? 'less' : 'more'} on ${a} than on ${b}${parts.length ? ', because ' + parts.join(', and ') : ''}.`;
 }
+/* Personal records: compare a ticked set with every earlier set of the same exercise */
+function bestOf(hist, ex, U){
+  const prev = [];
+  hist.forEach(a => a.forEach(x => { if(!x) return; const r = Number(x.r); if(!(r > 0)) return;
+    const w = (x.w === '' || x.w == null || isNaN(Number(x.w))) ? 0 : conv(Number(x.w), x.u || baseU(ex), U); prev.push({ w, r }); }));
+  if(!prev.length) return null;
+  return { prev, maxW: Math.max(...prev.map(p => p.w)), maxR: Math.max(...prev.map(p => p.r)), e1: Math.max(...prev.map(p => p.w * (1 + p.r / 30))) };
+}
+function prLabel(b, w, r, repsOnly, lessIsMore){
+  if(!b || !(r > 0)) return '';
+  const W = repsOnly ? 0 : (Number(w) || 0);
+  const heavier = !repsOnly && !lessIsMore && W > b.maxW + 1e-9;
+  const atLeast = b.prev.filter(p => repsOnly ? true : (lessIsMore ? p.w >= W - 1e-9 : p.w >= W - 1e-9));
+  const repPR = atLeast.length ? r > Math.max(...atLeast.map(p => p.r)) : false;
+  if(heavier && r > b.maxR) return 'PR Weight + Reps';
+  if(heavier) return 'PR Weight';
+  return repPR ? 'PR Reps' : '';
+}
 function targetFor(ex, k, opt, box, sl){
+  const t = targetCore(ex, k, opt, box, sl);
+  const mode = opt.boxType === 'mode' ? (box || modeDefault(ex, opt)) : '';
+  t.best = bestOf(histFor(k, ex, opt, mode, canSides(opt) ? sl === 'Single leg' : null), ex, dispU());
+  return t;
+}
+function targetCore(ex, k, opt, box, sl){
   const U = dispU(); const [lo, hi] = rangeFor(ex, opt); const bw = isBW(opt, box); const step = stepFor(ex, opt, U);
   const mode = opt.boxType === 'mode' ? (box || modeDefault(ex, opt)) : '';
   const assisted = mode === 'Assisted';
@@ -528,6 +563,12 @@ function targetFor(ex, k, opt, box, sl){
 }
 
 /* ===== Status line ===== */
+function jumpCheck(yes, no){
+  const bg = document.createElement('div'); bg.className = 'jumpbg';
+  bg.innerHTML = `<div class="jumpbox" role="alertdialog" aria-modal="true" aria-labelledby="jumpH"><h3 id="jumpH">That's a big jump.</h3><p>Was this an error, or are you taking some new ‘Supplements’?</p><div class="btns"><button type="button" data-j="no">Was a typo</button><button type="button" class="go" data-j="yes">I actually did this</button></div></div>`;
+  bg.addEventListener('click', ev => { const b = ev.target.closest('[data-j]'); if(!b && ev.target !== bg) return; ev.stopPropagation(); bg.remove(); (b && b.dataset.j === 'yes' ? yes : no)(); });
+  document.body.appendChild(bg); bg.querySelector('[data-j="no"]').focus();
+}
 function setStatus(msg){ const el = $('status'); el.hidden = !msg; el.textContent = msg || ''; }
 
 /* ===== Render ===== */
@@ -629,13 +670,15 @@ function exCard(ex, i, k, d, last, wd){
     const phW = t.ws && t.ws[ix] != null ? fmtW(t.ws[ix]) : '';
     const phR = t.repsAll != null ? String(t.repsAll) : (t.repsEach && t.repsEach[ix] != null ? String(t.repsEach[ix]) : (ex.builder ? '' : rangeTxt(t.lo, t.hi)));
     const lock = !ro && !!done[s];
-    return `${mixed ? `<div class="setex">${esc(opt.name)}${perSide(opt, P.box) ? ' (per side)' : ''}</div>` : ''}<div class="setrow">
+    const rNow = Number((effR(c) || {}).r);
+    const pr = (!ro && done[s]) ? prLabel(t.best, c.w, rNow, bw || assisted, false) : '';
+    return `${mixed ? `<div class="setex">${esc(opt.name)}${perSide(opt, P.box) ? ' (per side)' : ''}</div>` : ''}<div class="setrow${pr ? ' haspr' : ''}">
       ${canPickSets ? `<label class="setpick${isOpt(ex,s) ? ' opt' : ''}" aria-label="Set ${s+1}: change exercise">${s+1}<select data-setpick="${esc(ex.id)}" data-set="${s}" ${lock ? 'disabled' : ''}>${pickList(ex, opt).map(([v, nm]) => `<option value="${esc(v)}"${v === setIds[s] ? ' selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>`
         : `<span class="n${isOpt(ex,s) ? ' opt' : ''}"${isOpt(ex,s) ? ' title="Optional set"' : ''}>${s+1}</span>`}
       ${bw ? `<span class="small">Bodyweight</span>` : `<label class="field"><input inputmode="decimal" class="${t.est && !wv ? 'est' : ''}" id="w-${esc(ex.id)}-${s}" data-ex="${esc(ex.id)}" data-set="${s}" data-k="w" value="${esc(wv)}" ${ro || lock ? 'disabled' : ''} placeholder="${esc(phW)}" aria-label="Set ${s+1} ${assisted ? 'assistance' : 'weight'} in ${esc(lbl)}" style="padding-right:${lbl.length > 2 ? 60 : 34}px"><span class="u">${esc(lbl)}</span></label>`}
       ${sides ? `<div class="lr"><label class="field"><input inputmode="numeric" id="r-${esc(ex.id)}-${s}" data-ex="${esc(ex.id)}" data-set="${s}" data-k="r" value="${esc(c.r ?? '')}" ${ro || lock ? 'disabled' : ''} placeholder="${esc(phR)}" aria-label="Set ${s+1} reps, left leg"><span class="u">L</span></label><label class="field"><input inputmode="numeric" id="r2-${esc(ex.id)}-${s}" data-ex="${esc(ex.id)}" data-set="${s}" data-k="r2" value="${esc(c.r2 ?? '')}" ${ro || lock ? 'disabled' : ''} placeholder="${esc(phR)}" aria-label="Set ${s+1} reps, right leg"><span class="u">R</span></label></div>`
         : `<label class="field"><input inputmode="numeric" id="r-${esc(ex.id)}-${s}" data-ex="${esc(ex.id)}" data-set="${s}" data-k="r" value="${esc(c.r ?? '')}" ${ro || lock ? 'disabled' : ''} placeholder="${esc(phR)}" aria-label="Set ${s+1} reps"></label>`}
-      <button type="button" class="tick" data-tick="${esc(ex.id)}" data-set="${s}" aria-pressed="${!!done[s]}" ${ro ? 'disabled' : ''} aria-label="Mark set ${s+1} done"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+      <span class="tickwrap">${pr ? `<span class="prtag">${esc(pr)}</span><svg class="trophy" viewBox="0 0 24 24" aria-hidden="true"><path fill="#E5A50A" stroke="#8A5A00" stroke-width="1" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 14.6V17h3v3H8v-3h3v-2.4A5 5 0 0 1 8.4 12H8a4 4 0 0 1-4-4V5h3V3zm0 4H6v1a2 2 0 0 0 1 1.7V7zm10 0v2.7A2 2 0 0 0 18 8V7h-1z"/></svg>` : ''}<button type="button" class="tick" data-tick="${esc(ex.id)}" data-set="${s}" ${!ro && !bw && t.best && !assisted ? `data-e1="${t.best.e1.toFixed(2)}" data-maxw="${t.best.maxW}"` : ''} aria-pressed="${!!done[s]}" ${ro ? 'disabled' : ''} aria-label="Mark set ${s+1} done${pr ? ', ' + esc(pr) : ''}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></span>
     </div>`;
   }).join('');
   const opts = (ex.optional || []).filter(n => n <= ex.sets);
@@ -905,6 +948,16 @@ document.addEventListener('click', e => {
   const tk = e.target.closest('[data-tick]');
   if(tk){
     const d = draftFor(db.tab); const id = tk.dataset.tick; const s = +tk.dataset.set;
+    /* a set far above anything logged before: check it isn't a typo before ticking */
+    if(!(d.done[id] && d.done[id][s]) && tk.dataset.e1 && !tk.dataset.ok){
+      const wi = document.getElementById(`w-${id}-${s}`), ri = document.getElementById(`r-${id}-${s}`), r2i = document.getElementById(`r2-${id}-${s}`);
+      const val = el => el ? (el.value !== '' ? el.value : el.placeholder) : '';
+      const w = parseFloat(val(wi)); let r = parseInt(val(ri)); const r2 = parseInt(val(r2i)); if(r2 > 0 && r > 0) r = Math.min(r, r2);
+      if(w > 0 && r > 0 && w > Number(tk.dataset.maxw) && w * (1 + r / 30) > Number(tk.dataset.e1) * 1.3){
+        jumpCheck(() => { tk.dataset.ok = '1'; tk.click(); }, () => { if(wi){ wi.focus(); wi.select(); } });
+        return;
+      }
+    }
     d.done[id] ||= []; d.done[id][s] = !d.done[id][s];
     if(d.done[id][s]){
       d.sets[id] ||= []; d.sets[id][s] ||= {};
