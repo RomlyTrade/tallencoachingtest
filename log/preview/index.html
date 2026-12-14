@@ -708,7 +708,7 @@ function exCard(ex, i, k, d, last, wd){
     ${!ro && nobar && opt.id === 'pull-ups' ? `<button type="button" class="btn ghost slim" data-nobar="${esc(ex.id)}">No pull-up bar</button>` : ''}
     ${!ro && nobar && opt.id === 'db-pullover' ? `<button type="button" class="btn ghost slim" data-hasbar="${esc(ex.id)}">I have a pull-up bar</button>` : ''}
     ${ro ? '' : Object.values(per).filter(P => P.t.lastTxt).map(P => `<div class="last">Last time${mixed ? ` (${esc(P.opt.name)})` : ''}: ${esc(P.t.lastTxt)}</div>`).join('')}
-    ${ro ? '' : Object.values(per).filter(P => P.t.why && !P.t.up).map(P => `<div class="whyrow"><details class="why"><summary><span class="i">i</span>How was this set${mixed ? ` (${esc(P.opt.name)})` : ''}?</summary><p>${esc(P.t.why)}</p></details>${P.t.whyDiff ? `<details class="why"><summary><span class="i">${P.t.whyDiff.startsWith('Lighter') ? '↓' : '↑'}</span>Why ${P.t.whyDiff.startsWith('Lighter') ? 'lower' : 'higher'}?</summary><p>${esc(P.t.whyDiff)}</p></details>` : ''}</div>`).join('')}
+    ${ro ? '' : Object.values(per).filter(P => P.t.why && !P.t.up).map(P => `<div class="whyrow"><details class="why"><summary><span class="i">i</span>Why this weight${mixed ? ` (${esc(P.opt.name)})` : ''}?</summary><p>${esc(P.t.why)}</p></details>${P.t.whyDiff ? `<details class="why"><summary><span class="i">${P.t.whyDiff.startsWith('Lighter') ? '↓' : '↑'}</span>Why ${P.t.whyDiff.startsWith('Lighter') ? 'lower' : 'higher'}?</summary><p>${esc(P.t.whyDiff)}</p></details>` : ''}</div>`).join('')}
   </article>`;
 }
 
