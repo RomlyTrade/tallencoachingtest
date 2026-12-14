@@ -162,6 +162,13 @@ button,input,textarea{font:inherit;color:inherit}
 .tick[aria-pressed="true"] svg{opacity:1;stroke:var(--plate-ink)}
 .colhead{display:grid;grid-template-columns:var(--c1,28px) minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .last{font-size:12.5px;color:var(--muted)}
+.whyrow{display:flex;flex-wrap:wrap;gap:6px 14px}
+.why{font-size:12.5px;color:var(--muted)}
+.why summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px}
+.why summary::-webkit-details-marker{display:none}
+.why .i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;font-size:10.5px;font-weight:700;font-style:normal;line-height:1}
+.why[open]{flex-basis:100%}
+.why p{margin:6px 0 0;padding:8px 10px;background:var(--plate-soft);color:var(--ink);line-height:1.4;font-size:13.5px}
 .addgroup{position:relative;display:flex;align-items:center;justify-content:center;min-height:72px;border:2px dashed var(--plate);color:var(--plate);font-size:18px;font-weight:700;cursor:pointer}
 .addgroup select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
 .buildbar{display:flex;flex-wrap:wrap;gap:8px}
@@ -449,11 +456,27 @@ function estimateFor(ex, opt, U, step, hi, box, sl){
       const max = vals.reduce((a, b) => a + b, 0) / vals.length / loadScale(b2, s2) * opt.factor / o2.factor * loadScale(box || modeDefault(ex, opt), sl);
       const w = max / (1 + hi / 30);
       const est = step > 0 ? Math.floor(w / step + 1e-6) * step : Math.round(w * 100) / 100;
-      return est > 0 ? Math.round(est * 100) / 100 : null;
+      if(!(est > 0)) return null;
+      const fromTxt = xs.filter(x => x && x.w !== '' && x.w != null).map(x => `${fmtW(conv(Number(x.w), x.u || baseU(e2), U))}×${effR(x).r || '–'}`).join(', ');
+      return { w: Math.round(est * 100) / 100, from: o2, fromTxt, ratio: (opt.factor / o2.factor) * (loadScale(box || modeDefault(ex, opt), sl) / loadScale(b2, s2)), sl, sl2: s2 };
       }
     }
   }
   return null;
+}
+/* Why a guessed weight is lighter or heavier than the lift it came from */
+const STAB = { machine: 3, cable: 2, bb: 2, db: 1, kb: 1, bw: 1, other: 1 };
+function diffWhy(opt, e){
+  const r = e.ratio; if(!(r > 0) || Math.abs(r - 1) < 0.04) return '';
+  const lower = r < 1, pct = Math.round(Math.abs(1 - r) * 100), a = opt.name, b = e.from.name;
+  const parts = [];
+  if((e.sl === 'Single leg') !== (e.sl2 === 'Single leg')) parts.push(e.sl === 'Single leg' ? 'one leg at a time means each leg carries the load and has to balance it' : 'both legs share the load');
+  const sa = STAB[opt.equipment] || 1, sb = STAB[e.from.equipment] || 1;
+  if(lower && sa < sb) parts.push(`it’s less stable, so more of your effort goes into balancing the weight`);
+  if(!lower && sa > sb) parts.push(`it’s more stable, since the ${opt.equipment === 'machine' ? 'machine' : 'cable'} guides the path, so more of your effort goes into the lift itself`);
+  if(lower && e.from.compound && !opt.compound) parts.push('it uses fewer muscles');
+  if(!lower && opt.compound && !e.from.compound) parts.push('it brings in more muscles');
+  return `${lower ? 'Lighter' : 'Heavier'}: people usually lift about ${pct}% ${lower ? 'less' : 'more'} on ${a} than on ${b}${parts.length ? ', because ' + parts.join(', and ') : ''}.`;
 }
 function targetFor(ex, k, opt, box, sl){
   const U = dispU(); const [lo, hi] = rangeFor(ex, opt); const bw = isBW(opt, box); const step = stepFor(ex, opt, U);
@@ -465,10 +488,10 @@ function targetFor(ex, k, opt, box, sl){
   if(!hist.length){
     if(bw) return { lo, hi };
     if((isOwnPlanPick(ex, opt) || (ex.setting === 'No pull-up bar' && opt.id === 'db-pullover')) && ex.start != null){
-      return { lo, hi, ws: Array.from({length: n}, (_, i) => { const v = startAt(ex, i); return baseU(ex) === U ? v : rnd(conv(v, baseU(ex), U), step); }) };
+      return { lo, hi, ws: Array.from({length: n}, (_, i) => { const v = startAt(ex, i); return baseU(ex) === U ? v : rnd(conv(v, baseU(ex), U), step); }), why: 'This is the starting weight set in your plan. From here it moves with what you log.' };
     }
     const e = estimateFor(ex, opt, U, step, hi, box, sl);
-    return e != null ? { lo, hi, ws: Array(n).fill(e), est: true } : { lo, hi };
+    return e != null ? { lo, hi, ws: Array(n).fill(e.w), est: true, why: `You haven’t logged ${opt.name} yet. Your latest similar lift was ${e.from.name}: ${e.fromTxt}. This weight is worked out from that, set for ${hi} reps.`, whyDiff: diffWhy(opt, e) } : { lo, hi };
   }
   const last = hist[0];
   const firstW = toU(last.find(x => x && x.w !== '' && x.w != null));
@@ -482,7 +505,8 @@ function targetFor(ex, k, opt, box, sl){
   const tooShort = shortIn(last) && !!prev && shortIn(prev) && sameWts(last, prev);
   const lastTxt = last.slice(0, n).map(x => bw || x.w === '' || x.w == null ? `${x.rs || x.r || '–'}` : `${fmtW(toU(x))}×${x.rs || x.r || '–'}`).join(', ');
   if(tooShort && !bw && !noAuto(ex, opt)){
-    return { lo, hi, ws: lastWs.map(v => v == null ? v : Math.max(0, rnd(v + (assisted ? step : -step), step))), repsAll: hi, lastTxt };
+    return { lo, hi, ws: lastWs.map(v => v == null ? v : Math.max(0, rnd(v + (assisted ? step : -step), step))), repsAll: hi, lastTxt,
+      why: `Two sessions running at this weight, a set came in 3 or more reps under ${lo}. ${assisted ? 'A bit more assistance' : 'One step lighter'} so you land back in the ${lo} to ${hi} range.` };
   }
   const hitAll = a => { const r = a.slice(0, req); return r.length >= req && r.every(x => x && Number(x.r) >= hi); };
   const same = (a, b) => { for(let i = 0; i < req; i++){ const x = a[i] || {}, y = b[i] || {}; if(String(x.w || '') !== String(y.w || '') || (x.u || '') !== (y.u || '')) return false; } return true; };
@@ -497,7 +521,10 @@ function targetFor(ex, k, opt, box, sl){
                        : `You hit ${hi} reps on every set, 3 sessions running. Go up ${fmtW(step)} ${lbl}: ${wList(ws, lbl)} today.` };
     }
   }
-  return { lo, hi, ws: bw ? null : lastWs, repsEach: Array.from({length: n}, (_, i) => repsOf(i) == null ? null : Math.min(repsOf(i), hi)), lastTxt };
+  const why = (bw ? `Same as last time (${lastTxt}). ` : `Same weight as last time (${lastTxt}). `) +
+    (streak > 0 ? `You hit ${hi} on every set ${streak} of ${HITS_NEEDED} sessions running. ${HITS_NEEDED - streak} more and ${bw ? 'it gets harder' : 'the weight goes up'}.`
+                : `Aim to beat your reps. Hit ${hi} on every set ${HITS_NEEDED} sessions running and ${bw ? 'it gets harder' : 'the weight goes up'}.`);
+  return { lo, hi, ws: bw ? null : lastWs, repsEach: Array.from({length: n}, (_, i) => repsOf(i) == null ? null : Math.min(repsOf(i), hi)), lastTxt, why };
 }
 
 /* ===== Status line ===== */
@@ -638,6 +665,7 @@ function exCard(ex, i, k, d, last, wd){
     ${!ro && nobar && opt.id === 'pull-ups' ? `<button type="button" class="btn ghost slim" data-nobar="${esc(ex.id)}">No pull-up bar</button>` : ''}
     ${!ro && nobar && opt.id === 'db-pullover' ? `<button type="button" class="btn ghost slim" data-hasbar="${esc(ex.id)}">I have a pull-up bar</button>` : ''}
     ${ro ? '' : Object.values(per).filter(P => P.t.lastTxt).map(P => `<div class="last">Last time${mixed ? ` (${esc(P.opt.name)})` : ''}: ${esc(P.t.lastTxt)}</div>`).join('')}
+    ${ro ? '' : Object.values(per).filter(P => P.t.why && !P.t.up).map(P => `<div class="whyrow"><details class="why"><summary><span class="i">i</span>How was this set${mixed ? ` (${esc(P.opt.name)})` : ''}?</summary><p>${esc(P.t.why)}</p></details>${P.t.whyDiff ? `<details class="why"><summary><span class="i">${P.t.whyDiff.startsWith('Lighter') ? '↓' : '↑'}</span>Why ${P.t.whyDiff.startsWith('Lighter') ? 'lower' : 'higher'}?</summary><p>${esc(P.t.whyDiff)}</p></details>` : ''}</div>`).join('')}
   </article>`;
 }
 
