@@ -149,6 +149,8 @@ button,input,textarea{font:inherit;color:inherit}
 .seg button{appearance:none;border:0;background:var(--chalk);padding:8px 4px;min-height:40px;font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer}
 .seg button + button{border-left:1.5px solid var(--rule)}
 .seg button[aria-checked="true"]{background:var(--plate);color:var(--plate-ink)}
+.segsm{margin:2px 0 6px}
+.segsm button{padding:8px 6px;font-size:13px}
 .gear{appearance:none;border:1.5px solid var(--rule);background:var(--card);width:44px;height:44px;display:grid;place-items:center;cursor:pointer;color:var(--ink);padding:0;align-self:flex-start}
 .gear svg{display:block}
 .prefs{background:var(--card);border:1px solid var(--rule);padding:14px;display:flex;flex-direction:column;gap:16px}
@@ -404,6 +406,16 @@ function prevSets(sess, exId){
   const arr = sess && sess.sets && sess.sets[exId];
   return arr ? Array.from(arr, x => x || { w:'', r:'' }) : null;
 }
+/* mode (Bodyweight / Weighted / Assisted) of an exercise picked for just some sets of a slot */
+const ALT = (slot, id) => slot + '@' + id;
+function altMode(k, ex, o){
+  const d = draftFor(k); const v = d.settings[ALT(ex.id, o.id)];
+  const ls = String(o.boxLabel || '').split('|');
+  if(v && ls.includes(v)) return v;
+  const all = allSessions();
+  for(let i = all.length - 1; i >= 0; i--){ const xs = (all[i].sets || {})[ex.id]; if(!xs) continue; const hit = Array.from(xs).find(x => x && x.x === o.id && x.m); if(hit && ls.includes(hit.m)) return hit.m; }
+  return modeDefault(ex, o);
+}
 function draftFor(k){ const d = db.drafts[k] ||= { sets:{}, done:{}, note:'' }; d.settings ||= {}; return d; }
 /* A saved 'setting' box (e.g. bench setting): the last value they typed, carried forward */
 function lastSetting(exId){ const a = allSessions(); for(let i = a.length - 1; i >= 0; i--){ const v = a[i].settings && a[i].settings[exId]; if(v) return v; } return ''; }
@@ -433,7 +445,7 @@ function histFor(k, ex, opt, mode, side){
       const main = slotPick(s, sl);
       const mine = Array.from(s.sets[sl], x => x || {}).filter(x => (x.x || main) === opt.id);
       const viaMain = main === opt.id && mine.some(x => !x.x);
-      const box = viaMain ? ((s.settings && s.settings[sl]) || '') : '';
+      const box = viaMain ? ((s.settings && s.settings[sl]) || '') : ((mine.find(x => x.x && x.m) || {}).m || '');
       const sd = viaMain ? ((s.settings && s.settings[SL(sl)]) || '') : '';
       if(mode && (box || modeDefault(ex, opt)) !== mode) continue;
       if(side != null && (sd === 'Single leg') !== side) continue;
@@ -472,6 +484,16 @@ function estimateFor(ex, opt, U, step, hi, box, sl){
       return { w: Math.round(est * 100) / 100, from: o2, fromTxt, ratio: (opt.factor / o2.factor) * (loadScale(box || modeDefault(ex, opt), sl) / loadScale(b2, s2)), sl, sl2: s2 };
       }
     }
+  }
+  /* nothing similar logged yet: work it out from the plan's starting weight for this slot's own exercise */
+  const o2 = db.lib.ex[ex.lib];
+  if(o2 && o2.id !== opt.id && o2.factor && ex.start != null){
+    const v0 = Number(startAt(ex, 0)); if(!(v0 > 0)) return null;
+    const v = baseU(ex) === U ? v0 : conv(v0, baseU(ex), U);
+    const b2 = modeDefault(ex, o2), ratio = (opt.factor / o2.factor) * (loadScale(box || modeDefault(ex, opt), sl) / loadScale(b2, ''));
+    const w = v * ratio; const est = step > 0 ? Math.floor(w / step + 1e-6) * step : Math.round(w * 100) / 100;
+    if(!(est > 0)) return null;
+    return { w: Math.round(est * 100) / 100, from: o2, fromTxt: `${fmtW(v)} ${U}`, plan: true, ratio, sl, sl2: '' };
   }
   return null;
 }
@@ -526,7 +548,7 @@ function targetCore(ex, k, opt, box, sl){
       return { lo, hi, ws: Array.from({length: n}, (_, i) => { const v = startAt(ex, i); return baseU(ex) === U ? v : rnd(conv(v, baseU(ex), U), step); }), why: 'This is the starting weight set in your plan. From here it moves with what you log.' };
     }
     const e = estimateFor(ex, opt, U, step, hi, box, sl);
-    return e != null ? { lo, hi, ws: Array(n).fill(e.w), est: true, why: `You haven’t logged ${opt.name} yet. Your latest similar lift was ${e.from.name}: ${e.fromTxt}. This weight is worked out from that, set for ${hi} reps.`, whyDiff: diffWhy(opt, e) } : { lo, hi };
+    return e != null ? { lo, hi, ws: Array(n).fill(e.w), est: true, why: e.plan ? `You haven’t logged ${opt.name} yet. Your plan’s starting weight for ${e.from.name} is ${e.fromTxt}. This weight is worked out from that.` : `You haven’t logged ${opt.name} yet. Your latest similar lift was ${e.from.name}: ${e.fromTxt}. This weight is worked out from that, set for ${hi} reps.`, whyDiff: diffWhy(opt, e) } : { lo, hi };
   }
   const last = hist[0];
   const firstW = toU(last.find(x => x && x.w !== '' && x.w != null));
@@ -659,8 +681,10 @@ function exCard(ex, i, k, d, last, wd){
   const mixed = setIds.some(x => x !== pick);
   const canPickSets = !ro && !!ex.cat && !!db.lib && ex.sets > 1;
   const per = { [pick]: { opt, box, bw, t, sides, assisted: opt.boxType === 'mode' && box === 'Assisted' } };
-  setIds.forEach(id => { if(per[id]) return; const o = optFor(ex, id); const b = modeDefault(ex, o);
-    per[id] = { opt: o, box: b, bw: isBW(o, b), sides: false, assisted: false, t: ro ? { lo: rangeFor(ex, o)[0], hi: rangeFor(ex, o)[1] } : targetFor(ex, k, o, b, '') }; });
+  setIds.forEach(id => { if(per[id]) return; const o = optFor(ex, id);
+    const b = o.boxType === 'mode' ? (ro ? ((cur.find(x => x && x.x === id && x.m) || {}).m || modeDefault(ex, o)) : altMode(k, ex, o)) : '';
+    per[id] = { opt: o, box: b, bw: isBW(o, b), sides: false, assisted: b === 'Assisted', t: ro ? { lo: rangeFor(ex, o)[0], hi: rangeFor(ex, o)[1] } : targetFor(ex, k, o, b, '') }; });
+  const firstOf = setIds.map((id, s) => setIds.indexOf(id) === s);
   const rows = Array.from({length: ex.sets}, (_, s) => {
     const c = cur[s] || {};
     const P = per[setIds[s]]; const ix = setIds.slice(0, s).filter(x => x === setIds[s]).length;
@@ -672,7 +696,9 @@ function exCard(ex, i, k, d, last, wd){
     const lock = !ro && !!done[s];
     const rNow = Number((effR(c) || {}).r);
     const pr = (!ro && done[s]) ? prLabel(t.best, c.w, rNow, bw || assisted, false) : '';
-    return `${mixed ? `<div class="setex">${esc(opt.name)}${perSide(opt, P.box) ? ' (per side)' : ''}</div>` : ''}<div class="setrow${pr ? ' haspr' : ''}">
+    const altSeg = mixed && setIds[s] !== pick && firstOf[s] && opt.boxType === 'mode'
+      ? `<div class="seg segsm" style="--n:${opt.boxLabel.split('|').length}" role="radiogroup" aria-label="${esc(opt.name)} type">${opt.boxLabel.split('|').map(l => `<button type="button" role="radio" data-altmode="${esc(ex.id)}" data-alt="${esc(opt.id)}" data-val="${esc(l)}" aria-checked="${l === P.box}" ${ro ? 'disabled' : ''}>${esc(l)}</button>`).join('')}</div>` : '';
+    return `${mixed ? `<div class="setex">${esc(opt.name)}${perSide(opt, P.box) ? ' (per side)' : ''}</div>${altSeg}` : ''}<div class="setrow${pr ? ' haspr' : ''}">
       ${canPickSets ? `<label class="setpick${isOpt(ex,s) ? ' opt' : ''}" aria-label="Set ${s+1}: change exercise">${s+1}<select data-setpick="${esc(ex.id)}" data-set="${s}" ${lock ? 'disabled' : ''}>${pickList(ex, opt).map(([v, nm]) => `<option value="${esc(v)}"${v === setIds[s] ? ' selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>`
         : `<span class="n${isOpt(ex,s) ? ' opt' : ''}"${isOpt(ex,s) ? ' title="Optional set"' : ''}>${s+1}</span>`}
       ${bw ? `<span class="small">Bodyweight</span>` : `<label class="field"><input inputmode="decimal" class="${t.est && !wv ? 'est' : ''}" id="w-${esc(ex.id)}-${s}" data-ex="${esc(ex.id)}" data-set="${s}" data-k="w" value="${esc(wv)}" ${ro || lock ? 'disabled' : ''} placeholder="${esc(phW)}" aria-label="Set ${s+1} ${assisted ? 'assistance' : 'weight'} in ${esc(lbl)}" style="padding-right:${lbl.length > 2 ? 60 : 34}px"><span class="u">${esc(lbl)}</span></label>`}
@@ -914,6 +940,11 @@ document.addEventListener('click', e => {
   const slb = e.target.closest('[data-sl]');
   if(slb){ const d = draftFor(db.tab); const ex = exInWorkout(db.tab, slb.dataset.sl); const opt = optFor(ex, currentPick(db.tab, ex));
     d.settings[SL(ex.id)] = sideNow(db.tab, ex, opt) === 'Single leg' ? '' : 'Single leg'; save(); const y = scrollY; render(); scrollTo(0, y); return; }
+  const am = e.target.closest('[data-altmode]');
+  if(am){ const d = draftFor(db.tab); const slot = am.dataset.altmode, id = am.dataset.alt; d.settings[ALT(slot, id)] = am.dataset.val;
+    const ids = (d.setPicks && d.setPicks[slot]) || [];
+    ids.forEach((x, n) => { if(x === id){ if(d.sets[slot]) d.sets[slot][n] = {}; if(d.done[slot]) d.done[slot][n] = false; } });
+    save(); const y = scrollY; render(); scrollTo(0, y); return; }
   const md = e.target.closest('[data-mode]');
   if(md){ const d = draftFor(db.tab); d.settings[md.dataset.mode] = md.dataset.val; delete d.sets[md.dataset.mode]; delete d.done[md.dataset.mode]; save(); const y = scrollY; render(); scrollTo(0, y); return; }
   const ads = e.target.closest('[data-addset]'), dls = e.target.closest('[data-delset]'), dlc = e.target.closest('[data-delcard]');
@@ -1001,7 +1032,8 @@ function finishSession(){
     const arr = Array.from({length: ex.sets}, (_, i) => {
       const x = (d.sets[ex.id] || [])[i] || {};
       const own = ids[i] === pick; const oi = own ? opt : optFor(ex, ids[i]);
-      const bw = own ? isBW(opt, box) : isBW(oi, modeDefault(ex, oi)); const sides = own && canSides(opt) && sl === 'Single leg';
+      const mi = own ? '' : (oi.boxType === 'mode' ? altMode(k, ex, oi) : '');
+      const bw = own ? isBW(opt, box) : isBW(oi, mi); const sides = own && canSides(opt) && sl === 'Single leg';
       const r = x.r ? String(x.r) : '';
       let wt = !bw && x.w ? String(x.w) : '';
       if(!wt && r && !bw){ const ph = document.getElementById(`w-${ex.id}-${i}`)?.placeholder; if(ph && !isNaN(parseFloat(ph))) wt = ph; }
@@ -1010,7 +1042,7 @@ function finishSession(){
       /* client typed their own weight instead of the suggested one: keep the suggestion (sw) so Tom can see the change */
       const sug = !bw ? document.getElementById(`w-${ex.id}-${i}`)?.placeholder : '';
       const sw = (x.w && sug && !isNaN(parseFloat(sug)) && Number(x.w) !== Number(sug)) ? { sw: sug } : {};
-      return Object.assign(sides ? { w: wt, r, r2, u: U } : { w: wt, r, u: U }, own ? {} : { x: ids[i] }, sw);
+      return Object.assign(sides ? { w: wt, r, r2, u: U } : { w: wt, r, u: U }, own ? {} : (mi ? { x: ids[i], m: mi } : { x: ids[i] }), sw);
     });
     if(arr.some(x => x.r || x.r2 || x.w)){
       sets[ex.id] = arr;
