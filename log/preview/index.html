@@ -80,7 +80,42 @@ button,input,textarea{font:inherit;color:inherit}
 .info .iname a{flex:none;font-size:13.5px;font-weight:600;color:var(--plate);text-decoration:none}
 .info .inote{font-size:13.5px;color:var(--muted);line-height:1.35}
 
-.views{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.views{display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));gap:6px}
+
+/* Home overview */
+#home{display:flex;flex-direction:column;gap:14px}
+.hcard{background:var(--card);border:1px solid var(--rule);padding:16px}
+.hweek{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
+.hweek h2{font-size:20px;line-height:1.2;margin:0}
+.hweek .sub{font-size:13px;color:var(--muted);margin-top:2px}
+.hstat{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.hstat .lab{font-size:11.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.hstat .val{font-size:15px;font-weight:700}
+.hstat .val small{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ring{width:112px;height:112px}
+.ring text{font-family:var(--display);font-weight:700;fill:var(--ink)}
+.hnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.hnum{background:var(--card);border:1px solid var(--rule);padding:12px 10px;text-align:center}
+.hnum b{display:block;font-family:var(--display);font-size:28px;line-height:1;color:var(--plate)}
+.hnum span{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-top:6px;line-height:1.25}
+.hh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.hh h3{font-size:16px;margin:0}
+.hh button{appearance:none;border:0;background:none;color:var(--plate);font-weight:700;font-size:13px;cursor:pointer;padding:4px 0}
+.hwk{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.hwk button{appearance:none;flex:0 0 150px;scroll-snap-align:start;text-align:left;border:1.5px solid var(--rule);background:var(--card);padding:12px;min-height:108px;cursor:pointer;display:flex;flex-direction:column;gap:6px;color:var(--ink)}
+.hwk button.done{border-color:var(--good);background:var(--good-soft)}
+.hwk .tagp{align-self:flex-start;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;background:var(--plate);color:var(--plate-ink)}
+.hwk .done .tagp{background:var(--good)}
+.hwk b{font-size:16px;line-height:1.2}
+.hwk small{font-size:12.5px;color:var(--muted);margin-top:auto}
+.hpr{display:flex;flex-direction:column}
+.hpr .prrow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--rule);font-size:14px}
+.hpr .prrow:first-child{border-top:0}
+.hpr svg{width:20px;height:20px}
+.hpr em{font-style:normal;font-size:12px;color:var(--muted);text-align:right}
+.hpr strong{display:block}
+.hpr span{font-size:12.5px;color:var(--muted)}
+.hempty{font-size:14px;color:var(--muted)}
 .view{appearance:none;border:1.5px solid var(--rule);background:var(--card);padding:10px 8px;min-height:44px;font-weight:700;cursor:pointer}
 .view[aria-selected="true"]{border-color:var(--ink);background:var(--ink);color:var(--chalk)}
 
@@ -226,6 +261,7 @@ details textarea{width:100%;min-height:80px;margin-top:8px;border:1px solid var(
   <div class="banner" id="status" role="status" hidden></div>
 
   <nav class="views" id="views" role="tablist" aria-label="Pages" hidden></nav>
+  <section id="home" hidden></section>
   <section id="daily" hidden></section>
 
   <div id="app" hidden>
@@ -276,7 +312,7 @@ function save(){ try{ localStorage.setItem(KEY, JSON.stringify(db)); }catch(e){ 
 function loadOld(){ try{ const v = localStorage.getItem('tallen-log:' + (AUTH ? AUTH.c : 'none')); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
 let db = load() || (AUTH && AUTH.preview ? null : loadOld()) || {};
 db.plan ||= null; db.name ||= ''; db.sessions ||= []; db.pending ||= []; db.drafts ||= {}; db.settings ||= {}; db.tab ||= null;
-db.daily ||= []; db.dailyLog ||= {}; db.dailyPending ||= {}; db.view ||= 'gym'; db.week ||= 0;
+db.daily ||= []; db.dailyLog ||= {}; db.dailyPending ||= {}; db.view = 'home'; db.week ||= 0;
 db.prefs ||= {}; db.lib ||= null;
 
 /* ===== Helpers ===== */
@@ -596,9 +632,14 @@ function setStatus(msg){ const el = $('status'); el.hidden = !msg; el.textConten
 /* ===== Render ===== */
 function render(){
   const hasDaily = db.daily && db.daily.length;
-  if(!hasDaily) db.view = 'gym';
-  $('views').hidden = !hasDaily || !workouts().length;
-  $('views').innerHTML = hasDaily ? `<button type="button" role="tab" class="view" data-view="gym" aria-selected="${db.view==='gym'}">Workouts</button><button type="button" role="tab" class="view" data-view="daily" aria-selected="${db.view==='daily'}">朝 Morning</button>` : '';
+  if(!hasDaily && db.view === 'daily') db.view = 'home';
+  if(!workouts().length && db.view !== 'daily') db.view = hasDaily ? 'daily' : 'gym';
+  const vs = [['home', 'Home'], ['gym', 'Workouts']].concat(hasDaily ? [['daily', '朝 Morning']] : []);
+  $('views').hidden = !workouts().length;
+  $('views').style.setProperty('--n', vs.length);
+  $('views').innerHTML = vs.map(([v, l]) => `<button type="button" role="tab" class="view" data-view="${v}" aria-selected="${db.view===v}">${l}</button>`).join('');
+  $('home').hidden = db.view !== 'home';
+  if(db.view === 'home'){ $('app').hidden = true; $('daily').hidden = true; $('who').textContent = db.name || 'Your workouts'; renderHome(); return; }
   if(db.view === 'daily'){ $('app').hidden = true; $('daily').hidden = false; $('who').textContent = db.name || 'Your workouts'; renderDaily(); return; }
   $('daily').hidden = true;
   if(!workouts().length){ $('app').hidden = true; return; }
@@ -882,6 +923,81 @@ function weekDays(offset){
   const mon = new Date(n); mon.setDate(n.getDate() - ((n.getDay() + 6) % 7) + offset * 7);
   return Array.from({length: 6}, (_, i) => { const x = new Date(mon); x.setDate(mon.getDate() + i); return x; });
 }
+/* ===== Home: this person's overview, worked out from their own sessions ===== */
+const TROPHY = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#E5A50A" stroke="#8A5A00" stroke-width="1" d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 14.6V17h3v3H8v-3h3v-2.4A5 5 0 0 1 8.4 12H8a4 4 0 0 1-4-4V5h3V3zm0 4H6v1a2 2 0 0 0 1 1.7V7zm10 0v2.7A2 2 0 0 0 18 8V7h-1z"/></svg>`;
+function prHistory(){
+  const U = dispU(); const best = {}; const out = [];
+  allSessions().forEach(s => {
+    const found = [];
+    Object.keys(s.sets || {}).forEach(slot => {
+      const ex = exInWorkout(s.workout, slot); const main = slotPick(s, slot);
+      Array.from(s.sets[slot] || []).forEach(x => {
+        if(!x) return; const id = x.x || main; const r = Number(effR(x).r); if(!id || !(r > 0)) return;
+        const mode = x.x ? (x.m || '') : ((s.settings && s.settings[slot]) || '');
+        const key = id + '|' + mode;
+        const o = (db.lib && db.lib.ex[id]) || { name: (ex && ex.name) || id };
+        const w = (x.w === '' || x.w == null || isNaN(Number(x.w))) ? 0 : conv(Number(x.w), x.u || (ex ? baseU(ex) : U), U);
+        const b = best[key]; const lab = b ? prLabel(b, w, r, !(w > 0) || mode === 'Assisted', false) : '';
+        if(lab) found.push({ name: o.name, w, r, lab, date: s.date, ts: s.ts });
+        const prev = (b && b.prev) || []; prev.push({ w, r });
+        best[key] = { prev, maxW: Math.max(...prev.map(p => p.w)), maxR: Math.max(...prev.map(p => p.r)) };
+      });
+    });
+    /* one line per exercise per session: its best PR set */
+    const rank = l => l === 'PR Weight + Reps' ? 3 : l === 'PR Weight' ? 2 : 1;
+    const by = {}; found.forEach(f => { const c = by[f.name]; if(!c || rank(f.lab) > rank(c.lab) || (rank(f.lab) === rank(c.lab) && f.w * (1 + f.r / 30) > c.w * (1 + c.r / 30))) by[f.name] = f; });
+    out.push(...Object.values(by));
+  });
+  return out;
+}
+function renderHome(){
+  const U = dispU(); const ws = weekStartMs(); const all = allSessions();
+  const mains = mainWorkouts();
+  const thisWeek = all.filter(s => Number(s.ts) >= ws);
+  const doneKeys = new Set(thisWeek.map(s => baseKey(s.workout)));
+  const target = mains.length; const doneN = mains.filter(w => doneKeys.has(w.key)).length;
+  const pct = target ? Math.round(doneN / target * 100) : 0;
+  const hasDaily = db.daily && db.daily.length;
+  let dDone = 0, dAll = 0;
+  if(hasDaily){ weekDays(0).forEach(dt => { const key = ymd(dt); if(key > ymd(new Date())) return; const rec = db.dailyLog[key] || {}; db.daily.forEach(t => { dAll++; if(rec[t.id]) dDone++; }); }); }
+  /* weeks in a row with at least one session (this week counts once there is one) */
+  const WK = 7 * 864e5; let streak = 0;
+  for(let i = thisWeek.length ? 0 : 1; ; i++){ const a = ws - i * WK, b = a + WK; if(all.some(s => Number(s.ts) >= a && Number(s.ts) < b)) streak++; else break; if(i > 300) break; }
+  const prs = prHistory();
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0,0,0,0);
+  const prMonth = prs.filter(p => Number(p.ts) >= monthStart.getTime()).length;
+  const sessMonth = all.filter(s => Number(s.ts) >= monthStart.getTime()).length;
+  const C = 2 * Math.PI * 46, off = C * (1 - pct / 100);
+  const wkLabel = new Date(ws).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const last = all[all.length - 1];
+  $('home').innerHTML = `
+    <div class="hcard">
+      <div class="hweek">
+        <div><h2>This week</h2><div class="sub">Week of ${esc(wkLabel)} · ${pct}% complete</div>
+          <div class="hstat">
+            <div><div class="lab">Training</div><div class="val">${doneN} / ${target} <small>workouts</small></div></div>
+            ${hasDaily ? `<div><div class="lab">Morning</div><div class="val">${dDone} / ${dAll} <small>ticked so far</small></div></div>` : ''}
+            <div><div class="lab">Last workout</div><div class="val">${last ? esc(last.date) : 'Not yet'}</div></div>
+          </div></div>
+        <svg class="ring" viewBox="0 0 112 112" role="img" aria-label="${pct}% of this week's workouts done"><circle cx="56" cy="56" r="46" fill="none" stroke="var(--rule)" stroke-width="10"/><circle cx="56" cy="56" r="46" fill="none" stroke="var(--good)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 56 56)"/><text x="56" y="63" text-anchor="middle" font-size="24">${pct}%</text></svg>
+      </div>
+    </div>
+    <div class="hnums">
+      <div class="hnum"><b>${streak}</b><span>week${streak === 1 ? '' : 's'} in a row</span></div>
+      <div class="hnum"><b>${sessMonth}</b><span>workout${sessMonth === 1 ? '' : 's'} this month</span></div>
+      <div class="hnum"><b>${prMonth}</b><span>PR${prMonth === 1 ? '' : 's'} this month</span></div>
+    </div>
+    <div class="hcard">
+      <div class="hh"><h3>This week’s workouts</h3></div>
+      <div class="hwk" style="margin-top:10px">${mains.map(w => { const s = thisWeek.filter(x => baseKey(x.workout) === w.key).pop();
+        return `<button type="button" class="${s ? 'done' : ''}" data-go="${esc(w.key)}"><span class="tagp">${s ? 'Done' : 'To do'}</span><b>${esc(w.name || 'Workout ' + w.key)}</b><small>${s ? esc(s.date) : (n => `${n} exercise${n === 1 ? '' : 's'}`)(w.exercises.filter(e => e.sets > 0).length)}</small></button>`; }).join('')}</div>
+    </div>
+    <div class="hcard">
+      <div class="hh"><h3>Recent PRs</h3></div>
+      ${prs.length ? `<div class="hpr" style="margin-top:6px">${prs.slice(-5).reverse().map(p => `<div class="prrow">${TROPHY}<div><strong>${esc(p.name)}</strong><span>${p.w > 0 ? `${fmtW(p.w)} ${esc(U)} × ${p.r}` : `${p.r} reps`} · ${esc(p.lab)}</span></div><em>${esc(p.date)}</em></div>`).join('')}</div>`
+        : `<p class="hempty" style="margin-top:8px">Your personal records will show here once you’ve logged a few sessions.</p>`}
+    </div>`;
+}
 function renderDaily(){
   const tasks = db.daily; const days = weekDays(db.week); const tk = ymd(new Date());
   let done = 0;
@@ -963,6 +1079,8 @@ document.addEventListener('click', e => {
   const ok = e.target.closest('[data-otherok]');
   if(ok){ const inp = document.querySelector(`[data-othername="${CSS.escape(ok.dataset.otherok)}"]`); const nm = (inp && inp.value || '').trim().replace(/\s+/g, ' ').slice(0, 60);
     if(!nm){ inp && inp.focus(); return; } setPick(ok.dataset.otherok, 'other:' + nm); return; }
+  const go = e.target.closest('[data-go]');
+  if(go){ db.view = 'gym'; db.tab = go.dataset.go; save(); render(); scrollTo({top:0}); return; }
   const vw = e.target.closest('[data-view]');
   if(vw){ db.view = vw.dataset.view; save(); render(); scrollTo({top:0}); return; }
   const wk = e.target.closest('[data-week]');
