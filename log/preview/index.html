@@ -216,6 +216,7 @@ button,input,textarea{font:inherit;color:inherit}
 .why summary::-webkit-details-marker{display:none}
 .why .i{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1.5px solid currentColor;font-size:10.5px;font-weight:700;font-style:normal;line-height:1}
 .why[open]{flex-basis:100%}
+.why p.wu{display:flex;flex-direction:column;gap:4px;font-variant-numeric:tabular-nums}
 .why p{margin:6px 0 0;padding:8px 10px;background:var(--plate-soft);color:var(--ink);line-height:1.4;font-size:13.5px}
 .addgroup{position:relative;display:flex;align-items:center;justify-content:center;min-height:72px;border:2px dashed var(--plate);color:var(--plate);font-size:18px;font-weight:700;cursor:pointer}
 .addgroup select{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:16px}
@@ -533,6 +534,23 @@ function estimateFor(ex, opt, U, step, hi, box, sl){
   }
   return null;
 }
+/* Suggested warm-up sets, worked out from the first working set's target (advice only, never logged) */
+function warmupFor(ex, P){
+  if(P.bw || P.assisted || P.box === 'Assisted' || !P.t || !P.t.ws) return [];
+  const W = Number(P.t.ws[0]); if(!(W > 0)) return [];
+  const U = dispU(), step = stepFor(ex, P.opt, U) || 1;
+  const plan = P.opt.compound ? [[.4, 8], [.6, 5], [.8, 3]] : [[.5, 10]];
+  const floor = P.opt.equipment === 'bb' ? (U === 'lb' ? 45 : 20) : step;
+  const out = [];
+  plan.forEach(([f, r]) => {
+    let w = Math.floor(W * f / step + 1e-6) * step; w = Math.round(w * 100) / 100;
+    if(P.opt.equipment === 'bb') w = Math.max(w, floor); else if(w < floor) return;
+    if(w >= W) return;
+    if(out.length && out[out.length - 1].w === w) return;
+    out.push({ w, r });
+  });
+  return out;
+}
 /* Why a guessed weight is lighter or heavier than the lift it came from */
 const STAB = { machine: 3, cable: 2, bb: 2, db: 1, kb: 1, bw: 1, other: 1 };
 function diffWhy(opt, e){
@@ -775,7 +793,10 @@ function exCard(ex, i, k, d, last, wd){
     ${!ro && nobar && opt.id === 'pull-ups' ? `<button type="button" class="btn ghost slim" data-nobar="${esc(ex.id)}">No pull-up bar</button>` : ''}
     ${!ro && nobar && opt.id === 'db-pullover' ? `<button type="button" class="btn ghost slim" data-hasbar="${esc(ex.id)}">I have a pull-up bar</button>` : ''}
     ${ro ? '' : Object.values(per).filter(P => P.t.lastTxt).map(P => `<div class="last">Last time${mixed ? ` (${esc(P.opt.name)})` : ''}: ${esc(P.t.lastTxt)}</div>`).join('')}
-    ${ro ? '' : Object.values(per).filter(P => P.t.why && !P.t.up).map(P => `<div class="whyrow"><details class="why"><summary><span class="i">i</span>Why this weight${mixed ? ` (${esc(P.opt.name)})` : ''}?</summary><p>${esc(P.t.why)}</p></details>${P.t.whyDiff ? `<details class="why"><summary><span class="i">${P.t.whyDiff.startsWith('Lighter') ? '↓' : '↑'}</span>Why ${P.t.whyDiff.startsWith('Lighter') ? 'lower' : 'higher'}?</summary><p>${esc(P.t.whyDiff)}</p></details>` : ''}</div>`).join('')}
+    ${ro ? '' : Object.values(per).map(P => { const wu = warmupFor(ex, P); const lab = mixed ? ` (${esc(P.opt.name)})` : '';
+      const parts = (P.t.why && !P.t.up ? `<details class="why"><summary><span class="i">i</span>Why this weight${lab}?</summary><p>${esc(P.t.why)}</p></details>${P.t.whyDiff ? `<details class="why"><summary><span class="i">${P.t.whyDiff.startsWith('Lighter') ? '↓' : '↑'}</span>Why ${P.t.whyDiff.startsWith('Lighter') ? 'lower' : 'higher'}?</summary><p>${esc(P.t.whyDiff)}</p></details>` : ''}` : '')
+        + (wu.length ? `<details class="why"><summary><span class="i">↗</span>Warm-up${lab}</summary><p class="wu">${wu.map(x => `<span>${fmtW(x.w)} ${esc(dispU())} × ${x.r}</span>`).join('')}</p></details>` : '');
+      return parts ? `<div class="whyrow">${parts}</div>` : ''; }).join('')}
   </article>`;
 }
 
