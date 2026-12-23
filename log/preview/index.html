@@ -210,6 +210,9 @@ button,input,textarea{font:inherit;color:inherit}
 .tick[aria-pressed="true"] svg{opacity:1;stroke:var(--plate-ink)}
 .colhead{display:grid;grid-template-columns:var(--c1,28px) minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .last{font-size:12.5px;color:var(--muted)}
+.setbtns{display:flex;gap:8px}
+.setbtns button{appearance:none;width:44px;height:40px;display:grid;place-items:center;border:1.5px solid var(--rule);background:transparent;color:var(--muted);cursor:pointer;padding:0}
+.setbtns button:disabled{opacity:.35;cursor:default}
 .whyrow{display:flex;flex-wrap:wrap;gap:6px 14px}
 .why{font-size:12.5px;color:var(--muted)}
 .why summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px}
@@ -339,7 +342,17 @@ const unitOf = ex => ex.unit || 'reps';
 const wU = ex => ex.wUnit || 'kg';
 const repTxt = ex => ex.reps[0] === ex.reps[1] ? `${ex.reps[0]}` : `${ex.reps[0]}–${ex.reps[1]}`;
 const isOpt = (ex, s) => (ex.optional || []).includes(s + 1);
-const reqCount = ex => Math.max(1, ex.sets - (ex.optional || []).filter(n => n <= ex.sets).length);
+const reqCount = ex => { const n = ex.planSets || ex.sets; return Math.max(1, n - (ex.optional || []).filter(x => x <= n).length); };
+/* Sets added or removed for this session only. Targets still judge by the plan's own number (planSets). */
+const MAX_SETS = 10;
+function withSets(w, d, wd){
+  if(!w || w.builder) return w;
+  return Object.assign({}, w, { exercises: w.exercises.map(ex => {
+    if(!(ex.sets > 0)) return ex;
+    const n = wd ? ((wd.sets[ex.id] || []).length || ex.sets) : ((d.nsets && d.nsets[ex.id]) || ex.sets);
+    return n === ex.sets ? ex : Object.assign({}, ex, { sets: n, planSets: ex.sets });
+  }) });
+}
 const startAt = (ex, i) => ex.start == null ? null : (Array.isArray(ex.start) ? ex.start[Math.min(i, ex.start.length-1)] : ex.start);
 const wList = (ws, label) => { const v = ws.map(fmtW); return v.every(x => x === v[0]) ? `${v[0]} ${label}` : `${v.join(', ')} ${label}`; };
 
@@ -614,7 +627,8 @@ function targetCore(ex, k, opt, box, sl){
   const prev = hist[1];
   const sameWts = (a, b) => { for(let i = 0; i < req; i++){ const x = a[i] || {}, y = b[i] || {}; if(String(x.w || '') !== String(y.w || '') || (x.u || '') !== (y.u || '')) return false; } return true; };
   const tooShort = shortIn(last) && !!prev && shortIn(prev) && sameWts(last, prev);
-  const lastTxt = last.slice(0, n).map(x => bw || x.w === '' || x.w == null ? `${x.rs || x.r || '–'}` : `${fmtW(toU(x))}×${x.rs || x.r || '–'}`).join(', ');
+  const nLast = last.reduce((m, x, i) => x && (x.r || x.w) ? i + 1 : m, 0);
+  const lastTxt = last.slice(0, Math.max(n, nLast)).map(x => bw || x.w === '' || x.w == null ? `${x.rs || x.r || '–'}` : `${fmtW(toU(x))}×${x.rs || x.r || '–'}`).join(', ');
   if(tooShort && !bw && !noAuto(ex, opt)){
     return { lo, hi, ws: lastWs.map(v => v == null ? v : Math.max(0, rnd(v + (assisted ? step : -step), step))), repsAll: hi, lastTxt,
       why: `Two sessions running at this weight, a set came in 3 or more reps under ${lo}. ${assisted ? 'A bit more assistance' : 'One step lighter'} so you land back in the ${lo} to ${hi} range.` };
@@ -663,7 +677,7 @@ function render(){
   if(!workouts().length){ $('app').hidden = true; return; }
   $('app').hidden = false;
   if(!db.tab || !workout(db.tab) || workout(db.tab).key !== db.tab) db.tab = workouts()[0].key;
-  const k = db.tab; const w = workout(k); const d = draftFor(k); const last = lastSession(k); const wd = doneThisWeek(k);
+  const k = db.tab; const d = draftFor(k); const last = lastSession(k); const wd = doneThisWeek(k); const w = withSets(workout(k), d, wd);
   $('who').textContent = db.name || 'Your workouts';
   document.title = (db.name ? db.name + '’s ' : '') + 'Workout Log · TALLEN';
 
@@ -751,7 +765,7 @@ function exCard(ex, i, k, d, last, wd){
     let wv = c.w ?? '';
     if(ro && wv !== '' && !isNaN(Number(wv))){ const from = c.u || baseU(ex); wv = fmtW(from === U ? Number(wv) : rnd(conv(Number(wv), from, U), stepFor(ex, opt, U))); }
     const phW = t.ws && t.ws[ix] != null ? fmtW(t.ws[ix]) : '';
-    const phR = t.repsAll != null ? String(t.repsAll) : (t.repsEach && t.repsEach[ix] != null ? String(t.repsEach[ix]) : (ex.builder ? '' : rangeTxt(t.lo, t.hi)));
+    const phR = t.repsAll != null ? String(t.repsAll) : (t.repsEach && t.repsEach[ix] != null ? String(t.repsEach[ix]) : (ex.builder || t.lo !== t.hi ? '' : rangeTxt(t.lo, t.hi)));
     const lock = !ro && !!done[s];
     const rNow = Number((effR(c) || {}).r);
     const pr = (!ro && done[s]) ? prLabel(t.best, c.w, rNow, bw || assisted, false) : '';
@@ -775,7 +789,7 @@ function exCard(ex, i, k, d, last, wd){
     <div class="exhead">
       <div style="min-width:0;flex:1">${cat ? `<div class="muscle">${esc(cat.name)}</div>${cat.subtext ? `<div class="catsub">${esc(cat.subtext)}</div>` : ''}` : (ex.muscle ? `<div class="muscle">${esc(ex.muscle)}</div>` : '')}
       ${pickMenu(ex, opt, ro)}
-      <div class="exspec">${ex.builder ? `${ex.sets} ${ex.sets === 1 ? 'set' : 'sets'}` : `${ex.sets} sets · ${rangeTxt(t.lo, t.hi)} reps`}${ex.perSide ? ' each side' : ''}${ex.rest ? ` · rest ${esc(ex.rest)}` : ''}</div>
+      <div class="exspec">${ex.builder ? `${ex.sets} ${ex.sets === 1 ? 'set' : 'sets'}` : `${ex.sets} ${ex.sets === 1 ? 'set' : 'sets'} · ${rangeTxt(t.lo, t.hi)} reps`}${ex.perSide ? ' each side' : ''}${ex.rest ? ` · rest ${esc(ex.rest)}` : ''}</div>
       ${opts.length ? `<div class="optnote">Set ${opts.join(' & ')} ${opts.length > 1 ? 'are' : 'is'} optional if you’re short on time</div>` : ''}</div>
       <span class="idx">${i+1}</span>
     </div>
@@ -787,6 +801,7 @@ function exCard(ex, i, k, d, last, wd){
       <div class="colhead"><span>Set</span><span>${bw && !mixed ? '' : (assisted ? 'Assistance' : 'Weight')}${!mixed && !bw && perSide(opt, box) ? ' <span class="ps">(per side)</span>' : ''}</span><span>Reps</span><span></span></div>
       ${rows}
     </div>
+    ${!ro && !ex.builder ? `<div class="setbtns"><button type="button" data-setminus="${esc(ex.id)}" ${ex.sets > 1 && !done[ex.sets - 1] ? '' : 'disabled'} aria-label="Remove the last set"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14"/></svg></button><button type="button" data-setplus="${esc(ex.id)}" ${ex.sets < MAX_SETS ? '' : 'disabled'} aria-label="Add a set"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>` : ''}
     ${ex.builder && !ro ? `<div class="buildbar"><button type="button" class="btn ghost slim" data-addset="${esc(ex.id)}">+ Add set</button>${ex.sets > 1 ? `<button type="button" class="btn ghost slim" data-delset="${esc(ex.id)}">− Remove set</button>` : ''}<button type="button" class="btn ghost slim" data-delcard="${esc(ex.id)}">Remove</button></div>` : ''}
     ${opt.boxType !== 'mode' ? boxUI(ex, opt, box, ro) : ''}
     ${canSides(opt) ? `<button type="button" class="toggle" data-sl="${esc(ex.id)}" aria-pressed="${sides}" ${ro ? 'disabled' : ''}><span class="sw"></span>Single leg</button>` : ''}
@@ -1084,6 +1099,24 @@ document.addEventListener('click', e => {
     save(); const y = scrollY; render(); scrollTo(0, y); return; }
   const md = e.target.closest('[data-mode]');
   if(md){ const d = draftFor(db.tab); d.settings[md.dataset.mode] = md.dataset.val; delete d.sets[md.dataset.mode]; delete d.done[md.dataset.mode]; save(); const y = scrollY; render(); scrollTo(0, y); return; }
+  const sp = e.target.closest('[data-setplus]'), sm = e.target.closest('[data-setminus]');
+  if(sp || sm){
+    const d = draftFor(db.tab); const id = sp ? sp.dataset.setplus : sm.dataset.setminus;
+    const ex0 = exInWorkout(db.tab, id); if(!ex0) return;
+    const n = (d.nsets && d.nsets[id]) || ex0.sets; d.nsets ||= {};
+    if(sp && n < MAX_SETS){
+      d.nsets[id] = n + 1;
+      /* the new set follows the one before it: same exercise, same typed weight */
+      const pk = d.setPicks && d.setPicks[id]; if(pk && pk[n - 1]) pk[n] = pk[n - 1];
+      const w0 = d.sets[id] && d.sets[id][n - 1] && d.sets[id][n - 1].w; if(w0) d.sets[id][n] = { w: w0 };
+    }
+    if(sm && n > 1 && !(d.done[id] && d.done[id][n - 1])){
+      d.nsets[id] = n - 1;
+      [d.sets, d.done, d.setPicks].forEach(m => { if(m && m[id]) m[id].length = Math.min(m[id].length, n - 1); });
+    }
+    if(d.nsets[id] === ex0.sets) delete d.nsets[id];
+    save(); const y = scrollY; render(); scrollTo(0, y); return;
+  }
   const ads = e.target.closest('[data-addset]'), dls = e.target.closest('[data-delset]'), dlc = e.target.closest('[data-delcard]');
   if(ads || dls || dlc){
     const d = draftFor(BK); d.free ||= []; const id = (ads || dls || dlc).dataset.addset || (ads || dls || dlc).dataset.delset || (ads || dls || dlc).dataset.delcard;
@@ -1162,7 +1195,7 @@ function setPick(slot, value){
 }
 function finishSession(){
   if(AUTH && AUTH.preview){ setStatus('Preview: nothing is saved.'); return; }
-  const k = db.tab; const d = draftFor(k); const w = workout(k); const U = dispU();
+  const k = db.tab; const d = draftFor(k); const w = withSets(workout(k), d, null); const U = dispU();
   const sets = {}, settings = {}, picks = {};
   w.exercises.forEach(ex => {
     if(!(ex.sets > 0)) return;
